@@ -36,6 +36,7 @@ sudo nano /etc/nginx/sites-available/unmobileposmm.top
 ```
 အောက်ပါ Config ကို ကူးထည့်သိမ်းပါ -
 Nginx
+```
 # PosServer Run
 server {
     server_name unmobileposmm.top www.unmobileposmm.top;
