@@ -36,6 +36,24 @@ sudo nano /etc/nginx/sites-available/unmobileposmm.top
 ```
 အောက်ပါ Config ကို ကူးထည့်သိမ်းပါ -
 Nginx
+
+```
+# 1. Web POS Frontend (https://www.unmobileposmm.top)
+server {
+    listen 80;
+    listen [::]:80;
+    server_name unmobileposmm.top www.unmobileposmm.top;
+    root /var/www/unposweb/dist;
+    index index.html;
+    location ^~ /.well-known/acme-challenge/ {
+        allow all;
+        root /var/www/unposweb/dist;
+    }
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
 ```
 # PosServer Run
 server {
