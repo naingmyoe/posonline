@@ -50,7 +50,7 @@ server {
         return 404;
     }
 
-    location ~ ^/(api|uploads)/ {
+    location ^~ /api/ {
         proxy_pass http://127.0.0.1:8081;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -61,13 +61,20 @@ server {
         proxy_read_timeout 120s;
         proxy_send_timeout 120s;
     }
-# Service Worker နဲ့ Manifest ကို ဘယ်တော့မှ Cache မလုပ်ရန်
-    location ~* ^/(sw\.js|workbox-.*\.js|manifest\.webmanifest)$ {
-        expires -1;
-        add_header Cache-Control "no-cache, no-store, must-revalidate";
-        try_files $uri =404;
+
+    location ^~ /uploads/ {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
     }
-# Dev mode Service Worker အဟောင်း (dev-sw.js) ရှိနေတဲ့ Browser တွေကို Auto Unregister လုပ်ပေးရန်
+
+    # Dev mode Service Worker အဟောင်း (dev-sw.js) ရှိနေတဲ့ Browser တွေကို Auto Unregister လုပ်ပေးရန်
     location = /dev-sw.js {
         default_type application/javascript;
         add_header Cache-Control "no-cache, no-store, must-revalidate";
@@ -92,7 +99,8 @@ server {
         try_files $uri $uri/ /index.html;
     }
 }
-# 1. APK Download Landing Page 
+
+
 # 2. Backend API Server (https://api.unmobileposmm.top)
 server {
     listen 80;
