@@ -1,4 +1,4 @@
-/**a
+/**
  * UN POS Backend Server for VPS (Linux / Ubuntu / Debian / Windows)
  * Direct PostgreSQL Database Storage (NO .json files, NO in-memory database cache!)
  *
@@ -1455,6 +1455,9 @@ function sendJson(res, statusCode, data) {
 }
 
 function parseJsonBody(req, maxBytes = 64 * 1024 * 1024) {
+  if (req && req._preparsedBody !== undefined) {
+    return Promise.resolve(req._preparsedBody);
+  }
   return new Promise((resolve, reject) => {
     const chunks = [];
     let totalBytes = 0;
@@ -1629,9 +1632,9 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  const parsedUrl = url.parse(req.url, true);
-  const pathname = parsedUrl.pathname;
-  const method = req.method;
+  let parsedUrl = url.parse(req.url, true);
+  let pathname = parsedUrl.pathname;
+  let method = req.method;
   const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(':')[0].toLowerCase().trim();
 
   // APK Metadata endpoint for Landing Page
@@ -1822,9 +1825,79 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    // Attempt to serve static files from /var/www/unposweb first (unless it's an API/upload/download route)
+    // Attempt to serve static files from /var/www/unposweb/dist first (unless it's an API/upload/download route)
     if (!pathname.startsWith('/api/') && !pathname.startsWith('/uploads/') && !pathname.startsWith('/downloads/') && serveStaticFiles(req, res, parsedUrl)) {
       return;
+    }
+
+    // Web App Gateway endpoint (POST /api/_gw) mapping obfuscated op codes to backend API routes
+    if (method === 'POST' && pathname === '/api/_gw') {
+      const GATEWAY_OPS = {
+        a01: { method: 'POST', path: '/api/login' },
+        a02: { method: 'POST', path: '/api/register' },
+        a03: { method: 'POST', path: '/api/check-status' },
+        a04: { method: 'POST', path: '/api/change-password' },
+        b01: { method: 'POST', path: '/api/branches/data' },
+        f01: { method: 'POST', path: '/api/join-cashier' },
+        f02: { method: 'POST', path: '/api/join-manager' },
+        f03: { method: 'GET', path: '/api/cashiers' },
+        f04: { method: 'GET', path: '/api/managers' },
+        f05: { method: 'POST', path: '/api/toggle-manager-status' },
+        f06: { method: 'POST', path: '/api/remove-manager' },
+        f07: { method: 'POST', path: '/api/remove-cashier' },
+        s01: { method: 'POST', path: '/api/sync/upload-product-image' },
+        s02: { method: 'POST', path: '/api/sync/delete-product-image' },
+        s03: { method: 'POST', path: '/api/sync/groups' },
+        s04: { method: 'POST', path: '/api/sync/delete-group' },
+        s05: { method: 'POST', path: '/api/sync/units' },
+        s06: { method: 'POST', path: '/api/sync/delete-unit' },
+        s07: { method: 'POST', path: '/api/sync/payments' },
+        s08: { method: 'POST', path: '/api/sync/delete-payment' },
+        s09: { method: 'POST', path: '/api/sync/customers' },
+        s10: { method: 'POST', path: '/api/sync/delete-customer' },
+        s11: { method: 'POST', path: '/api/sync/suppliers' },
+        s12: { method: 'POST', path: '/api/sync/delete-supplier' },
+        s13: { method: 'POST', path: '/api/sync/expenses' },
+        s14: { method: 'POST', path: '/api/sync/delete-expense' },
+        s15: { method: 'POST', path: '/api/sync/stock-adjustments' },
+        s16: { method: 'POST', path: '/api/sync/products' },
+        s17: { method: 'POST', path: '/api/sync/delete-product' },
+        s18: { method: 'POST', path: '/api/sync/adjust-stock' },
+        s19: { method: 'POST', path: '/api/sync/voucher' },
+        s20: { method: 'POST', path: '/api/sync/vouchers' },
+        s21: { method: 'POST', path: '/api/sync/delete-voucher' },
+        s22: { method: 'POST', path: '/api/sync/pull' }
+      };
+      let gwBody = {};
+      try {
+        gwBody = await parseJsonBody(req);
+      } catch (e) {
+        return sendJson(res, e?.message === 'Payload too large' ? 413 : 400, {
+          success: false,
+          message: e?.message === 'Payload too large' ? 'Payload too large' : 'Invalid JSON body'
+        });
+      }
+      const op = typeof gwBody?.op === 'string' ? gwBody.op.trim() : '';
+      const target = Object.prototype.hasOwnProperty.call(GATEWAY_OPS, op) ? GATEWAY_OPS[op] : null;
+      if (!target) {
+        return sendJson(res, 400, { success: false, message: 'Invalid operation' });
+      }
+      const nextQuery = {};
+      if (gwBody?.query && typeof gwBody.query === 'object' && !Array.isArray(gwBody.query)) {
+        for (const [k, v] of Object.entries(gwBody.query)) {
+          if (v !== undefined && v !== null) {
+            nextQuery[k] = String(v);
+          }
+        }
+      }
+      const nextPayload =
+        gwBody?.payload && typeof gwBody.payload === 'object' && !Array.isArray(gwBody.payload)
+          ? gwBody.payload
+          : {};
+      method = target.method;
+      pathname = target.path;
+      parsedUrl = { ...parsedUrl, pathname: target.path, path: target.path, query: nextQuery };
+      req._preparsedBody = nextPayload;
     }
 
     // Serve compressed cloud product images from per-Main-Admin VPS disk folder (GET /api/product-image/:userPhone?/:imageId or /uploads/product_images/...)
