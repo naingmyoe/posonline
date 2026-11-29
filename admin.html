@@ -167,8 +167,8 @@
         <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center font-black text-2xl text-white shadow-xl shadow-indigo-500/25">
           UN
         </div>
-        <h2 class="text-2xl font-extrabold text-slate-900 tracking-tight">Admin Dashboard Login</h2>
-        <p class="text-xs text-slate-500">UN Mobile POS Cloud ဆာဗာ စီမံခန့်ခွဲရေး စနစ်</p>
+        <h2 id="loginModalTitle" class="text-2xl font-extrabold text-slate-900 tracking-tight">Admin Dashboard Login</h2>
+        <p id="loginModalSubtitle" class="text-xs text-slate-500">UN Mobile POS Cloud ဆာဗာ စီမံခန့်ခွဲရေး စနစ်</p>
       </div>
 
       <form id="adminLoginForm" onsubmit="handleAdminLogin(event)" class="space-y-4">
@@ -1587,6 +1587,40 @@
       return res;
     }
 
+    let adminNeedsFirstRunSetup = false;
+
+    function updateLoginModalSetupMode(needsSetup) {
+      adminNeedsFirstRunSetup = Boolean(needsSetup);
+      const titleEl = document.getElementById('loginModalTitle');
+      const subEl = document.getElementById('loginModalSubtitle');
+      const userInput = document.getElementById('loginUsername');
+      const passInput = document.getElementById('loginPassword');
+      const btnSpan = document.querySelector('#loginBtn span');
+      if (adminNeedsFirstRunSetup) {
+        if (titleEl) titleEl.textContent = 'First-Time Admin Setup';
+        if (subEl) subEl.textContent = 'Admin စကားဝှက် (အနည်းဆုံး ၆ လုံး) ပထမဆုံးအကြိမ် သတ်မှတ်ပါ';
+        if (userInput) userInput.disabled = true;
+        if (passInput) passInput.placeholder = 'စကားဝှက်အသစ် (အနည်းဆုံး ၆ လုံး)';
+        if (btnSpan) btnSpan.textContent = 'Admin စကားဝှက် သတ်မှတ်ပြီး ဝင်မည်';
+      } else {
+        if (titleEl) titleEl.textContent = 'Admin Dashboard Login';
+        if (subEl) subEl.textContent = 'UN Mobile POS Cloud ဆာဗာ စီမံခန့်ခွဲရေး စနစ်';
+        if (userInput) userInput.disabled = false;
+        if (passInput) passInput.placeholder = 'Admin Password';
+        if (btnSpan) btnSpan.textContent = 'လော့ဂ်အင် ဝင်မည် (Login)';
+      }
+    }
+
+    async function checkAdminBootstrapStatus() {
+      try {
+        const res = await fetch(`${API_BASE}/api/admin/bootstrap-status`);
+        if (res.ok) {
+          const data = await res.json();
+          updateLoginModalSetupMode(Boolean(data.needsSetup));
+        }
+      } catch (_) {}
+    }
+
     // Admin Auth State Check
     function checkAuth() {
       const token = localStorage.getItem('unpos_admin_token');
@@ -1594,6 +1628,7 @@
       if (!token) {
         overlay.classList.remove('hidden');
         overlay.classList.add('flex');
+        checkAdminBootstrapStatus();
         return false;
       } else {
         overlay.classList.add('hidden');
@@ -1610,19 +1645,30 @@
       errBox.classList.add('hidden');
 
       try {
-        const res = await fetch(`${API_BASE}/api/admin/login`, {
+        const endpoint = adminNeedsFirstRunSetup
+          ? `${API_BASE}/api/admin/setup-password`
+          : `${API_BASE}/api/admin/login`;
+        const payload = adminNeedsFirstRunSetup
+          ? { password: pass }
+          : { username: user, password: pass };
+
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username: user, password: pass })
+          body: JSON.stringify(payload)
         });
         const data = await res.json();
+        if (data.needsSetup) {
+          updateLoginModalSetupMode(true);
+        }
         if (data.success && data.token) {
+          updateLoginModalSetupMode(false);
           localStorage.setItem('unpos_admin_token', data.token);
           localStorage.setItem('unpos_admin_user', data.username || user);
           document.getElementById('loginPassword').value = '';
           document.getElementById('loginOverlay').classList.add('hidden');
           document.getElementById('loginOverlay').classList.remove('flex');
-          showToast('Admin Login အောင်မြင်ပါသည်');
+          showToast(adminNeedsFirstRunSetup ? 'Admin စကားဝှက် သတ်မှတ်ပြီး Login ဝင်ပြီးပါပြီ' : 'Admin Login အောင်မြင်ပါသည်');
           syncAdminSessionMeta();
           await Promise.all([fetchUsersAndStats(), loadAdminSettings()]);
         } else if (data.success && !data.token) {
