@@ -1745,10 +1745,12 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
-  // Helper: Serve static files from /var/www/unposweb with correct MIME types and React SPA index.html fallback
+  // Helper: Serve static files from /var/www/unposweb/dist (or /var/www/unposweb fallback) with correct MIME types and React SPA index.html fallback
   function serveStaticFiles(req, res, parsedUrl) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-    const webRoot = path.resolve('/var/www/unposweb');
+    const distRoot = path.resolve('/var/www/unposweb/dist');
+    const baseRoot = path.resolve('/var/www/unposweb');
+    const webRoot = fs.existsSync(path.join(distRoot, 'index.html')) ? distRoot : baseRoot;
     let safePath = path.normalize(parsedUrl.pathname).replace(/^(\.\.[\/\\])+/, '');
     if (safePath === '/' || safePath === '') {
       safePath = '/index.html';
@@ -1763,8 +1765,10 @@ const server = http.createServer(async (req, res) => {
     const mimeTypes = {
       '.html': 'text/html; charset=utf-8',
       '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
       '.css': 'text/css; charset=utf-8',
       '.json': 'application/json; charset=utf-8',
+      '.webmanifest': 'application/manifest+json; charset=utf-8',
       '.png': 'image/png',
       '.jpg': 'image/jpeg',
       '.jpeg': 'image/jpeg',
