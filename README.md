@@ -61,6 +61,12 @@ server {
         proxy_read_timeout 120s;
         proxy_send_timeout 120s;
     }
+# Service Worker နဲ့ Manifest ကို ဘယ်တော့မှ Cache မလုပ်ရန်
+    location ~* ^/(sw\.js|workbox-.*\.js|manifest\.webmanifest)$ {
+        expires -1;
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        try_files $uri =404;
+    }
 
     location ~* \.(?:js|mjs|css|png|jpg|jpeg|gif|svg|ico|webp|woff|woff2|ttf|map|webmanifest)$ {
         expires 7d;
