@@ -1713,29 +1713,16 @@ const server = http.createServer(async (req, res) => {
     });
   }
 
-  // Serve APK Download Landing Page (unmobileposmm.top/ or /index.html or /download)
-  const isLandingHost = rawHost === 'unmobileposmm.top' || rawHost === 'www.unmobileposmm.top';
-  if (method === 'GET' && isLandingHost && (pathname === '/admin' || pathname === '/admin.html')) {
+  // Serve Web App (/var/www/unposweb) on unmobileposmm.top & www.unmobileposmm.top (block /admin on public web host)
+  const isWebHost = rawHost === 'unmobileposmm.top' || rawHost === 'www.unmobileposmm.top';
+  if (method === 'GET' && isWebHost && (pathname === '/admin' || pathname === '/admin.html')) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not found');
     return;
   }
 
-  if (method === 'GET' && (pathname === '/index.html' || pathname === '/download' || (pathname === '/' && isLandingHost))) {
-    const indexHtmlPath = path.join(__dirname, 'index.html');
-    if (fs.existsSync(indexHtmlPath)) {
-      const htmlContent = fs.readFileSync(indexHtmlPath, 'utf8');
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-cache, no-store, must-revalidate'
-      });
-      res.end(htmlContent);
-      return;
-    }
-  }
-
   // Serve Admin Dashboard (GET / on admin.unmobileposmm.top or IP/localhost, or /admin or /admin.html)
-  if (method === 'GET' && (pathname === '/' || pathname === '/admin' || pathname === '/admin.html')) {
+  if (method === 'GET' && !isWebHost && (pathname === '/' || pathname === '/admin' || pathname === '/admin.html')) {
     const adminHtmlPath = path.join(__dirname, 'admin.html');
     if (fs.existsSync(adminHtmlPath)) {
       const htmlContent = fs.readFileSync(adminHtmlPath, 'utf8');
@@ -1758,7 +1745,84 @@ const server = http.createServer(async (req, res) => {
     }
   }
 
+  // Helper: Serve static files from /var/www/unposweb with correct MIME types and React SPA index.html fallback
+  function serveStaticFiles(req, res, parsedUrl) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+    const webRoot = path.resolve('/var/www/unposweb');
+    let safePath = path.normalize(parsedUrl.pathname).replace(/^(\.\.[\/\\])+/, '');
+    if (safePath === '/' || safePath === '') {
+      safePath = '/index.html';
+    }
+    const targetPath = path.join(webRoot, safePath);
+
+    // Prevent path traversal outside webRoot
+    if (targetPath !== webRoot && !targetPath.startsWith(webRoot + path.sep)) {
+      return false;
+    }
+
+    const mimeTypes = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.gif': 'image/gif',
+      '.svg': 'image/svg+xml',
+      '.ico': 'image/x-icon',
+      '.webp': 'image/webp',
+      '.woff': 'font/woff',
+      '.woff2': 'font/woff2',
+      '.ttf': 'font/ttf',
+      '.map': 'application/json; charset=utf-8'
+    };
+
+    if (fs.existsSync(targetPath) && fs.statSync(targetPath).isFile()) {
+      const ext = path.extname(targetPath).toLowerCase();
+      const contentType = mimeTypes[ext] || 'application/octet-stream';
+      const stat = fs.statSync(targetPath);
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Content-Length': stat.size,
+        'Cache-Control': ext === '.html' ? 'no-cache, no-store, must-revalidate' : 'public, max-age=86400'
+      });
+      if (req.method === 'GET') {
+        fs.createReadStream(targetPath).pipe(res);
+      } else {
+        res.end();
+      }
+      return true;
+    }
+
+    // React SPA Router fallback: serve index.html for non-file navigation requests (if index.html exists)
+    if (!path.extname(safePath) && !pathname.startsWith('/api/') && !pathname.startsWith('/uploads/') && !pathname.startsWith('/downloads/')) {
+      const indexPath = path.join(webRoot, 'index.html');
+      if (fs.existsSync(indexPath) && fs.statSync(indexPath).isFile()) {
+        const stat = fs.statSync(indexPath);
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Length': stat.size,
+          'Cache-Control': 'no-cache, no-store, must-revalidate'
+        });
+        if (req.method === 'GET') {
+          fs.createReadStream(indexPath).pipe(res);
+        } else {
+          res.end();
+        }
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   try {
+    // Attempt to serve static files from /var/www/unposweb first (unless it's an API/upload/download route)
+    if (!pathname.startsWith('/api/') && !pathname.startsWith('/uploads/') && !pathname.startsWith('/downloads/') && serveStaticFiles(req, res, parsedUrl)) {
+      return;
+    }
+
     // Serve compressed cloud product images from per-Main-Admin VPS disk folder (GET /api/product-image/:userPhone?/:imageId or /uploads/product_images/...)
     if (method === 'GET' && (pathname.startsWith('/api/product-image/') || pathname.startsWith('/uploads/product_images/'))) {
       const prefix = pathname.startsWith('/api/product-image/') ? '/api/product-image/' : '/uploads/product_images/';
