@@ -36,35 +36,41 @@ sudo nano /etc/nginx/sites-available/unmobileposmm.top
 ```
 အောက်ပါ Config ကို ကူးထည့်သိမ်းပါ -
 Nginx
-
 ```
-# 1. Web POS Frontend (https://www.unmobileposmm.top)
 server {
     listen 80;
-    listen [::]:80;
     server_name unmobileposmm.top www.unmobileposmm.top;
+
     root /var/www/unposweb/dist;
     index index.html;
-    location ^~ /.well-known/acme-challenge/ {
-        allow all;
-        root /var/www/unposweb/dist;
+
+    client_max_body_size 64M;
+
+    location ~ ^/admin(\.html)?$ {
+        return 404;
     }
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-}
-```
-```
-# PosServer Run
-server {
-    server_name unmobileposmm.top www.unmobileposmm.top;
-    location / {
-        proxy_pass http://127.0.0.1:3000;
+
+    location ~ ^/(api|uploads)/ {
+        proxy_pass http://127.0.0.1:8081;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+
+    location ~* \.(?:js|mjs|css|png|jpg|jpeg|gif|svg|ico|webp|woff|woff2|ttf|map|webmanifest)$ {
+        expires 7d;
+        add_header Cache-Control "public, max-age=604800";
+        try_files $uri =404;
+    }
+
+    location / {
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        try_files $uri $uri/ /index.html;
     }
 }
 # 1. APK Download Landing Page 
