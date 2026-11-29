@@ -67,6 +67,19 @@ server {
         add_header Cache-Control "no-cache, no-store, must-revalidate";
         try_files $uri =404;
     }
+# Dev mode Service Worker အဟောင်း (dev-sw.js) ရှိနေတဲ့ Browser တွေကို Auto Unregister လုပ်ပေးရန်
+    location = /dev-sw.js {
+        default_type application/javascript;
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        return 200 "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',async()=>{const k=await caches.keys();await Promise.all(k.map(x=>caches.delete(x)));await self.registration.unregister();const c=await self.clients.matchAll({type:'window'});c.forEach(w=>w.navigate(w.url));});";
+    }
+
+    # Production Service Worker နဲ့ Manifest ကို Cache မလုပ်ရန်
+    location ~* ^/(sw\.js|workbox-.*\.js|manifest\.webmanifest)$ {
+        expires -1;
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        try_files $uri =404;
+    }
 
     location ~* \.(?:js|mjs|css|png|jpg|jpeg|gif|svg|ico|webp|woff|woff2|ttf|map|webmanifest)$ {
         expires 7d;
